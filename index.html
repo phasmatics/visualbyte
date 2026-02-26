@@ -1,0 +1,570 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Visualbeat Pixel</title>
+  <style>
+    :root { color-scheme: dark; }
+    body { margin:0; font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; background:#0f0f10; color:#eaeaea; }
+    #app { display:flex; gap:12px; padding:12px; box-sizing:border-box; height:100vh; }
+    #ui { width: 460px; min-width: 340px; max-width: 560px; display:flex; flex-direction:column; gap:10px; overflow:auto; }
+    .card { background:#141416; border:1px solid #2b2b2f; border-radius:12px; padding:10px; }
+    .row { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
+    textarea {
+      width:100%; height:160px; resize:vertical;
+      background:#0b0b0c; color:#eaeaea; border:1px solid #2b2b2f; border-radius:10px;
+      padding:10px; box-sizing:border-box;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 12px; line-height: 1.45;
+    }
+    button, select, input[type="number"], input[type="range"] {
+      background:#1a1a1e; color:#eaeaea; border:1px solid #2b2b2f; border-radius:10px;
+      padding:8px 10px; font-size: 12px;
+    }
+    input[type="range"] { padding: 0; height: 32px; }
+    button:active { transform: translateY(1px); }
+    label { font-size: 12px; opacity: .9; }
+    .pill { font-size: 12px; padding:2px 8px; border:1px solid #2b2b2f; border-radius:999px; opacity:.85; }
+    .muted { font-size: 12px; opacity:.75; line-height:1.5; }
+    .err { color:#ffb3b3; font-size: 12px; white-space: pre-wrap; }
+    #stage { flex:1; display:flex; align-items:center; justify-content:center; background:#0b0b0c; border:1px solid #2b2b2f; border-radius:12px; overflow:hidden; }
+    #cv { image-rendering: pixelated; background:#000; border-radius:12px; border:1px solid #2b2b2f; }
+    .spacer { flex:1; }
+    .tiny { font-size: 11px; opacity:.8; }
+    .chk { display:flex; align-items:center; gap:6px; }
+    .chk input { width: 16px; height: 16px; }
+  </style>
+</head>
+<body>
+<div id="app">
+  <div id="ui">
+
+    <!-- Visual formula -->
+    <div class="card">
+      <div class="row" style="margin-bottom:8px;">
+        <span class="pill">t: int</span>
+        <span class="pill">tSmooth: float</span>
+        <span class="pill">time: sec</span>
+        <span class="pill">x,y</span>
+        <span class="pill">w,h (=128)</span>
+        <span class="pill">b4/b8</span>
+      </div>
+
+      <label>Visual 式（数値を返す → 0..255 にクランプ → 白黒化）</label>
+      <textarea id="expr"></textarea>
+
+      <div class="row" style="margin-top:8px;">
+        <button id="apply">適用</button>
+        <button id="reset">Reset t</button>
+        <span class="spacer"></span>
+        <span id="fps" class="pill">fps</span>
+      </div>
+
+      <div id="err" class="err" style="margin-top:8px;"></div>
+    </div>
+
+    <!-- Visual settings -->
+    <div class="card">
+      <div class="row">
+        <label>Preset</label>
+        <select id="preset"></select>
+        <button id="loadPreset">読み込み</button>
+        <button id="savePreset">保存</button>
+      </div>
+
+      <div class="row" style="margin-top:8px;">
+        <label>白黒化</label>
+        <select id="bwMode">
+          <option value="raw">RAW（式→0..255）</option>
+          <option value="bit">BIT（v&1）</option>
+          <option value="th">TH（しきい値）</option>
+          <option value="b4">Bayer 4×4</option>
+          <option value="b8" selected>Bayer 8×8</option>
+        </select>
+
+        <label>Invert</label>
+        <select id="invert">
+          <option value="0" selected>OFF</option>
+          <option value="1">ON</option>
+        </select>
+      </div>
+
+      <div class="row" style="margin-top:8px;">
+        <label>しきい値</label>
+        <input id="threshold" type="number" min="0" max="255" step="1" value="128" style="width:84px;">
+        <label>tRate</label>
+        <select id="tRate">
+          <option value="1000">1000</option>
+          <option value="2000">2000</option>
+          <option value="4000">4000</option>
+          <option value="8000" selected>8000</option>
+          <option value="11025">11025</option>
+          <option value="16000">16000</option>
+          <option value="22050">22050</option>
+          <option value="32000">32000</option>
+          <option value="44100">44100</option>
+        </select>
+        <label>speed</label>
+        <input id="speed" type="number" min="0.001" max="20" step="0.01" value="0.1" style="width:84px;">
+      </div>
+
+      <div class="row" style="margin-top:8px;">
+        <label>Blend（残像）</label>
+        <input id="blend" type="range" min="0" max="0.95" step="0.05" value="0" style="width:120px;">
+        <span id="blendVal" class="pill">0</span>
+      </div>
+
+      <div class="row" style="margin-top:8px;">
+        <label>FPS cap</label>
+        <select id="cap">
+          <option value="0">なし</option>
+          <option value="60" selected>60</option>
+          <option value="30">30</option>
+          <option value="15">15</option>
+        </select>
+
+        <label>Scale</label>
+        <select id="scale">
+          <option>1</option><option>2</option><option selected>4</option><option>6</option><option>8</option><option>10</option><option>12</option><option>16</option>
+        </select>
+        <button id="fit">Fit</button>
+        <button id="png">PNG</button>
+      </div>
+
+      <div class="row" style="margin-top:8px;">
+        <button id="share">Share URL</button>
+        <button id="import">Import JSON</button>
+        <button id="export">Export JSON</button>
+      </div>
+    </div>
+
+    <div class="card muted">
+      Visual例：<br>
+      • <code>((x^y^t)&8)?255:0</code><br>
+      • <code>((((x-w/2)**2+(y-h/2)**2)+(t<<4))>>9)&1?255:0</code><br>
+      • 滑らか: <code>(sin(x*0.05+tSmooth*0.5)+sin(y*0.05-tSmooth*0.3))*127+128</code>
+    </div>
+
+  </div>
+
+  <div id="stage">
+    <canvas id="cv" width="512" height="512"></canvas>
+  </div>
+</div>
+
+<script>
+(() => {
+  // ===== Fixed internal resolution =====
+  const W = 128, H = 128;
+
+  // 4x4 Bayer (0..15)
+  const b4 = new Uint8Array([
+     0,  8,  2, 10,
+    12,  4, 14,  6,
+     3, 11,  1,  9,
+    15,  7, 13,  5
+  ]);
+
+  // 8x8 Bayer (0..63)
+  const b8 = new Uint8Array([
+     0, 32,  8, 40,  2, 34, 10, 42,
+    48, 16, 56, 24, 50, 18, 58, 26,
+    12, 44,  4, 36, 14, 46,  6, 38,
+    60, 28, 52, 20, 62, 30, 54, 22,
+     3, 35, 11, 43,  1, 33,  9, 41,
+    51, 19, 59, 27, 49, 17, 57, 25,
+    15, 47,  7, 39, 13, 45,  5, 37,
+    63, 31, 55, 23, 61, 29, 53, 21
+  ]);
+
+  // ===== UI =====
+  const cv = document.getElementById("cv");
+  const stage = document.getElementById("stage");
+  const ctx = cv.getContext("2d", { alpha:false });
+
+  const exprEl = document.getElementById("expr");
+  const errEl = document.getElementById("err");
+  const fpsEl = document.getElementById("fps");
+
+  const applyBtn = document.getElementById("apply");
+  const resetBtn = document.getElementById("reset");
+
+  const presetSel = document.getElementById("preset");
+  const loadPresetBtn = document.getElementById("loadPreset");
+  const savePresetBtn = document.getElementById("savePreset");
+
+  const bwModeEl = document.getElementById("bwMode");
+  const invertEl = document.getElementById("invert");
+  const thresholdEl = document.getElementById("threshold");
+  const tRateEl = document.getElementById("tRate");
+  const speedEl = document.getElementById("speed");
+  const capEl = document.getElementById("cap");
+  const blendEl = document.getElementById("blend");
+  const blendValEl = document.getElementById("blendVal");
+
+  const scaleEl = document.getElementById("scale");
+  const fitBtn = document.getElementById("fit");
+  const pngBtn = document.getElementById("png");
+
+  const shareBtn = document.getElementById("share");
+  const exportBtn = document.getElementById("export");
+  const importBtn = document.getElementById("import");
+
+  // ===== Offscreen buffer (reused) =====
+  const off = document.createElement("canvas");
+  off.width = W; off.height = H;
+  const octx = off.getContext("2d", { alpha:false, willReadFrequently:true });
+
+  const img = octx.createImageData(W, H);
+  const data = img.data;
+  const prevData = new Uint8Array(W * H * 4);
+
+  // ===== Presets =====
+  const builtinPresets = [
+    { name: "01 Checker XOR", expr: "(((x*123451 + y*12345661 + t*22223) >>> 21) & 255) ^ ((x + t & y + t * x) & 255)" },
+    { name: "02 Maze", expr: "((sin((x+t)*0.01)+sin((y-t> x &7)*0.01)+sin((y^y&t)*0.24))*2.33+0.2)*255" },
+    { name: "03 Ripple (bit)", expr: "((sin((x+t)*0.04)+sin((y-t)*2)+cos((x+y*cos(0.01*t))*0.05))|(t/16&4)*0.1+2)*255" },
+    { name: "04 Plasma (gray)", expr: "((sin((x+t)*0.08)+sin((y-t)*0.08)+sin((x+y+t)*0.04))*0.33+0.5)*255" },
+    { name: "05 Plasma (smooth)", expr: "((sin(x*0.05+tSmooth*0.5)+sin(y*0.05-tSmooth*0.3)+sin((x+y)*0.03+tSmooth*0.2))*0.33+0.5)*255" },
+    { name: "06 Blocks (gray)", expr: "(((x + (t>>1)) & 31) < 16 ? 200 : 30) + (((y + (t>>2)) & 31) < 16 ? 55 : 0)" },
+    { name: "07 Scanline Noise (gray)", expr: "(((x*1103515245 + y*12345 + t*1013904223) >>> 16) & 255) ^ ((y + t) & 255)" }
+  ];
+
+  function lsGet(key, fallback) { try { const v = localStorage.getItem(key); return v ?? fallback; } catch { return fallback; } }
+  function lsSet(key, val) { try { localStorage.setItem(key, val); } catch {} }
+
+  function loadUserPresets() {
+    try { const arr = JSON.parse(lsGet("vb_user_presets", "[]")); return Array.isArray(arr) ? arr : []; }
+    catch { return []; }
+  }
+  function saveUserPresets(arr) { lsSet("vb_user_presets", JSON.stringify(arr)); }
+
+  function refreshPresetList() {
+    const user = loadUserPresets();
+    presetSel.innerHTML = "";
+    const makeGroup = (label, arr) => {
+      const optg = document.createElement("optgroup");
+      optg.label = label;
+      for (const p of arr) {
+        const o = document.createElement("option");
+        o.value = JSON.stringify(p);
+        o.textContent = p.name;
+        optg.appendChild(o);
+      }
+      presetSel.appendChild(optg);
+    };
+    makeGroup("Built-in", builtinPresets);
+    if (user.length) makeGroup("User", user);
+  }
+
+  // ===== Compile expressions =====
+  let visFn = null;
+  function compileExpr(expr) {
+    errEl.textContent = "";
+    try {
+      const body =
+`"use strict";
+const {sin,cos,tan,abs,floor,ceil,round,min,max,PI} = Math;
+return (${expr});`;
+      return new Function("t","tSmooth","time","x","y","w","h","b4","b8", body);
+    } catch (e) {
+      errEl.textContent = "式のコンパイルに失敗:\n" + e.message;
+      return null;
+    }
+  }
+
+  // ===== Visual time base =====
+  let perfStart = performance.now();
+  function getMasterTimeSec(now) {
+    return Math.max(0, (now - perfStart) / 1000);
+  }
+
+  function clamp255Int(v) {
+    v = v | 0;
+    if (v < 0) return 0;
+    if (v > 255) return 255;
+    return v;
+  }
+
+  function applyBW(g, x, y) {
+    const mode = bwModeEl.value;
+    const inv = invertEl.value === "1";
+    let out = 0;
+
+    if (mode === "raw") {
+      out = clamp255Int(g);
+    } else if (mode === "bit") {
+      out = ((g | 0) & 1) ? 255 : 0;
+    } else if (mode === "th") {
+      const th = Math.max(0, Math.min(255, Number(thresholdEl.value) | 0));
+      out = (g >= th) ? 255 : 0;
+    } else if (mode === "b4") {
+      const m = b4[(x & 3) + ((y & 3) << 2)] * 16; // 0..240
+      out = (g > m) ? 255 : 0;
+    } else if (mode === "b8") {
+      const m = b8[(x & 7) + ((y & 7) << 3)] * 4; // 0..252
+      out = (g > m) ? 255 : 0;
+    }
+
+    if (inv) out = 255 - out;
+    return out;
+  }
+
+  // ===== Render loop (visual) =====
+  let lastRAF = performance.now();
+  let fpsSm = 60;
+
+  function render(now) {
+    const dt = (now - lastRAF) / 1000;
+    lastRAF = now;
+
+    fpsSm = fpsSm * 0.9 + (1 / Math.max(dt, 1e-6)) * 0.1;
+    fpsEl.textContent = `fps ${fpsSm.toFixed(1)}`;
+
+    const cap = Number(capEl.value) | 0;
+    if (cap > 0) {
+      const minFrame = 1 / cap;
+      if (dt < minFrame * 0.9) {
+        requestAnimationFrame(render);
+        return;
+      }
+    }
+
+    if (!visFn) {
+      requestAnimationFrame(render);
+      return;
+    }
+
+    const timeSec = getMasterTimeSec(now);
+    const tRate = Number(tRateEl.value) | 0;
+    const spd = Number(speedEl.value);
+    const t = Math.floor(timeSec * tRate * spd) | 0;
+    const tSmooth = timeSec * tRate * spd;
+
+    // per-pixel eval
+    let idx = 0;
+    try {
+      for (let y = 0; y < H; y++) {
+        for (let x = 0; x < W; x++) {
+          let v = visFn(t, tSmooth, timeSec, x|0, y|0, W, H, b4, b8);
+          if (!Number.isFinite(v)) v = 0;
+          // treat as grayscale
+          const g = Math.max(0, Math.min(255, v)) | 0;
+          const bw = applyBW(g, x, y);
+
+          data[idx++] = bw;
+          data[idx++] = bw;
+          data[idx++] = bw;
+          data[idx++] = 255;
+        }
+      }
+    } catch (e) {
+      errEl.textContent = "Visual 実行エラー:\n" + e.message;
+    }
+
+    const blend = Number(blendEl.value);
+    if (blend > 0) {
+      for (let i = 0; i < data.length; i++) {
+        data[i] = blend * prevData[i] + (1 - blend) * data[i];
+      }
+    }
+    prevData.set(data);
+
+    octx.putImageData(img, 0, 0);
+
+    // scaled draw
+    ctx.imageSmoothingEnabled = false;
+    ctx.clearRect(0,0,cv.width,cv.height);
+    ctx.drawImage(off, 0,0, W,H, 0,0, cv.width, cv.height);
+
+    requestAnimationFrame(render);
+  }
+
+  // ===== Scale / Fit =====
+  function setScale(s) {
+    const scale = Math.max(1, Math.min(32, s|0));
+    cv.width = W * scale;
+    cv.height = H * scale;
+  }
+  function fitToStage() {
+    const rect = stage.getBoundingClientRect();
+    const maxSize = Math.floor(Math.min(rect.width, rect.height));
+    const scale = Math.max(1, Math.floor(maxSize / W));
+    scaleEl.value = String(Math.min(16, Math.max(1, scale)));
+    setScale(Number(scaleEl.value));
+  }
+
+  // ===== State encode/decode (Share URL) =====
+  function b64EncodeUnicode(str) {
+    const bytes = new TextEncoder().encode(str);
+    let bin = "";
+    const chunk = 0x8000;
+    for (let i = 0; i < bytes.length; i += chunk) {
+      bin += String.fromCharCode(...bytes.subarray(i, i + chunk));
+    }
+    return btoa(bin);
+  }
+  function b64DecodeUnicode(b64) {
+    const bin = atob(b64);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    return new TextDecoder().decode(bytes);
+  }
+
+  function getState() {
+    return {
+      v: 2,
+      expr: exprEl.value,
+      bwMode: bwModeEl.value,
+      invert: invertEl.value,
+      threshold: Number(thresholdEl.value) | 0,
+      tRate: Number(tRateEl.value) | 0,
+      speed: Number(speedEl.value),
+      cap: capEl.value,
+      scale: Number(scaleEl.value) | 0,
+      blend: Number(blendEl.value)
+    };
+  }
+
+  function applyState(st) {
+    if (!st || typeof st !== "object") return;
+
+    if (typeof st.expr === "string") exprEl.value = st.expr;
+    if (typeof st.bwMode === "string") bwModeEl.value = st.bwMode;
+    if (typeof st.invert === "string") invertEl.value = st.invert;
+    if (typeof st.threshold === "number") thresholdEl.value = String(st.threshold|0);
+    if (typeof st.tRate === "number") tRateEl.value = String(st.tRate|0);
+    if (typeof st.speed === "number") speedEl.value = String(st.speed);
+    if (typeof st.cap === "string") capEl.value = st.cap;
+    if (typeof st.scale === "number") { scaleEl.value = String(st.scale|0); setScale(st.scale|0); }
+    if (typeof st.blend === "number") {
+      blendEl.value = String(Math.max(0, Math.min(0.95, st.blend)));
+      blendValEl.textContent = blendEl.value;
+    }
+
+    visFn = compileExpr(exprEl.value.trim());
+  }
+
+  function loadFromHash() {
+    const h = location.hash.replace(/^#/, "").trim();
+    if (!h) return false;
+    try {
+      const json = b64DecodeUnicode(h);
+      const st = JSON.parse(json);
+      applyState(st);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  // ===== Buttons (visual) =====
+  applyBtn.addEventListener("click", () => {
+    visFn = compileExpr(exprEl.value.trim());
+    errEl.textContent = "";
+    lsSet("vb_last_state_v2", JSON.stringify(getState()));
+  });
+
+  resetBtn.addEventListener("click", () => {
+    perfStart = performance.now();
+    prevData.fill(0);
+  });
+
+  blendEl.addEventListener("input", () => {
+    blendValEl.textContent = blendEl.value;
+  });
+
+  scaleEl.addEventListener("change", () => setScale(Number(scaleEl.value)));
+  fitBtn.addEventListener("click", () => fitToStage());
+  window.addEventListener("resize", () => fitToStage());
+
+  pngBtn.addEventListener("click", () => {
+    const a = document.createElement("a");
+    a.download = "visualbeat.png";
+    a.href = cv.toDataURL("image/png");
+    a.click();
+  });
+
+  shareBtn.addEventListener("click", async () => {
+    const st = getState();
+    const b64 = b64EncodeUnicode(JSON.stringify(st));
+    location.hash = b64;
+    const url = location.href;
+    try { await navigator.clipboard.writeText(url); } catch {}
+    errEl.textContent = "Share URL を生成しました（コピー済みのはず）:\n" + url;
+  });
+
+  exportBtn.addEventListener("click", async () => {
+    const json = JSON.stringify(getState(), null, 2);
+    try { await navigator.clipboard.writeText(json); } catch {}
+    errEl.textContent = "JSONを書き出しました（クリップボードにコピー）:\n" + json;
+  });
+
+  importBtn.addEventListener("click", () => {
+    const txt = prompt("Export JSON を貼り付けてください");
+    if (!txt) return;
+    try {
+      applyState(JSON.parse(txt));
+      errEl.textContent = "Import OK";
+    } catch (e) {
+      errEl.textContent = "Import 失敗:\n" + e.message;
+    }
+  });
+
+  // ===== Presets (visual) =====
+  refreshPresetList();
+  loadPresetBtn.addEventListener("click", () => {
+    try {
+      const p = JSON.parse(presetSel.value);
+      exprEl.value = p.expr;
+      visFn = compileExpr(exprEl.value.trim());
+      errEl.textContent = "";
+    } catch {}
+  });
+
+  savePresetBtn.addEventListener("click", () => {
+    const name = prompt("保存するPreset名");
+    if (!name) return;
+    const user = loadUserPresets();
+    user.unshift({ name, expr: exprEl.value });
+    const seen = new Set();
+    const uniq = [];
+    for (const p of user) {
+      if (seen.has(p.name)) continue;
+      seen.add(p.name);
+      uniq.push(p);
+    }
+    saveUserPresets(uniq.slice(0, 50));
+    refreshPresetList();
+    errEl.textContent = "Preset保存 OK";
+  });
+
+  // ===== Init defaults =====
+  refreshPresetList();
+
+  const defaultVis = builtinPresets[3].expr; // plasma
+
+  // load from hash first
+  const loadedHash = loadFromHash();
+
+  if (!loadedHash) {
+    const last = lsGet("vb_last_state_v2", "");
+    if (last) {
+      try { applyState(JSON.parse(last)); }
+      catch { exprEl.value = defaultVis; }
+    } else {
+      exprEl.value = defaultVis;
+    }
+  }
+
+  if (!visFn) visFn = compileExpr(exprEl.value.trim());
+
+  setScale(Number(scaleEl.value));
+  setTimeout(() => fitToStage(), 0);
+
+  requestAnimationFrame(render);
+})();
+</script>
+</body>
+</html>
