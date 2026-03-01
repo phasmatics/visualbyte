@@ -4,42 +4,17 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width,initial-scale=1" />
   <title>Visualbeat Pixel</title>
-  <style>
-    :root { color-scheme: dark; }
-    body { margin:0; font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; background:#0f0f10; color:#eaeaea; }
-    #app { display:flex; gap:12px; padding:12px; box-sizing:border-box; height:100vh; }
-    #ui { width: 460px; min-width: 340px; max-width: 560px; display:flex; flex-direction:column; gap:10px; overflow:auto; }
-    .card { background:#141416; border:1px solid #2b2b2f; border-radius:12px; padding:10px; }
-    .row { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
-    textarea {
-      width:100%; height:160px; resize:vertical;
-      background:#0b0b0c; color:#eaeaea; border:1px solid #2b2b2f; border-radius:10px;
-      padding:10px; box-sizing:border-box;
-      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-      font-size: 12px; line-height: 1.45;
-    }
-    button, select, input[type="number"], input[type="range"] {
-      background:#1a1a1e; color:#eaeaea; border:1px solid #2b2b2f; border-radius:10px;
-      padding:8px 10px; font-size: 12px;
-    }
-    input[type="range"] { padding: 0; height: 32px; }
-    button:active { transform: translateY(1px); }
-    label { font-size: 12px; opacity: .9; }
-    .pill { font-size: 12px; padding:2px 8px; border:1px solid #2b2b2f; border-radius:999px; opacity:.85; }
-    .muted { font-size: 12px; opacity:.75; line-height:1.5; }
-    .err { color:#ffb3b3; font-size: 12px; white-space: pre-wrap; }
-    #stage { flex:1; display:flex; align-items:center; justify-content:center; background:#0b0b0c; border:1px solid #2b2b2f; border-radius:12px; overflow:hidden; }
-    #cv { image-rendering: pixelated; background:#000; border-radius:12px; border:1px solid #2b2b2f; }
-    .spacer { flex:1; }
-    .tiny { font-size: 11px; opacity:.8; }
-    .chk { display:flex; align-items:center; gap:6px; }
-    .chk input { width: 16px; height: 16px; }
-  </style>
+  <link rel="stylesheet" href="./styles.css" />
 </head>
 <body>
 <div id="app">
-  <div id="ui">
+  <div id="stage">
+    <canvas id="cv" width="455" height="256"></canvas>
+    <button id="ui-toggle" type="button">UI表示</button>
+  </div>
 
+  <div id="ui-bar">
+    <div class="ui-inner">
     <!-- Visual formula -->
     <div class="card">
       <div class="row" style="margin-bottom:8px;">
@@ -47,11 +22,12 @@
         <span class="pill">tSmooth: float</span>
         <span class="pill">time: sec</span>
         <span class="pill">x,y</span>
-        <span class="pill">w,h (=128)</span>
+        <span class="pill">w,h (=455×256)</span>
         <span class="pill">b4/b8</span>
+        <span class="pill">params.*</span>
       </div>
 
-      <label>Visual 式（数値を返す → 0..255 にクランプ → 白黒化）</label>
+      <label>Visual 式</label>
       <textarea id="expr"></textarea>
 
       <div class="row" style="margin-top:8px;">
@@ -67,6 +43,12 @@
     <!-- Visual settings -->
     <div class="card">
       <div class="row">
+        <label>Template</label>
+        <select id="templateSel"></select>
+        <button id="loadTemplate">Load Template</button>
+      </div>
+
+      <div class="row" style="margin-top:8px;">
         <label>Preset</label>
         <select id="preset"></select>
         <button id="loadPreset">読み込み</button>
@@ -81,6 +63,10 @@
           <option value="th">TH（しきい値）</option>
           <option value="b4">Bayer 4×4</option>
           <option value="b8" selected>Bayer 8×8</option>
+          <option value="sierra">Sierra</option>
+          <option value="sierra2">Two-row Sierra</option>
+          <option value="sierra_lite">Sierra Lite</option>
+          <option value="atkinson">Atkinson</option>
         </select>
 
         <label>Invert</label>
@@ -98,15 +84,15 @@
           <option value="1000">1000</option>
           <option value="2000">2000</option>
           <option value="4000">4000</option>
-          <option value="8000" selected>8000</option>
+          <option value="8000">8000</option>
           <option value="11025">11025</option>
-          <option value="16000">16000</option>
+          <option value="16000" selected>16000</option>
           <option value="22050">22050</option>
           <option value="32000">32000</option>
           <option value="44100">44100</option>
         </select>
         <label>speed</label>
-        <input id="speed" type="number" min="0.001" max="20" step="0.01" value="0.1" style="width:84px;">
+        <input id="speed" type="number" min="0.001" max="20" step="0.001" value="0.001" style="width:84px;">
       </div>
 
       <div class="row" style="margin-top:8px;">
@@ -139,24 +125,26 @@
       </div>
     </div>
 
-    <div class="card muted">
-      Visual例：<br>
-      • <code>((x^y^t)&8)?255:0</code><br>
-      • <code>((((x-w/2)**2+(y-h/2)**2)+(t<<4))>>9)&1?255:0</code><br>
-      • 滑らか: <code>(sin(x*0.05+tSmooth*0.5)+sin(y*0.05-tSmooth*0.3))*127+128</code>
+    <div class="card">
+      <div class="row">
+        <label>Params JSON</label>
+        <button id="applyParams">Apply Params</button>
+        <button id="resetParams">Reset Params</button>
+      </div>
+      <textarea id="paramDefs" style="margin-top:8px;"></textarea>
+      <div id="paramErr" class="err" style="margin-top:8px;"></div>
+      <div id="paramControls" style="margin-top:8px;"></div>
     </div>
 
-  </div>
-
-  <div id="stage">
-    <canvas id="cv" width="512" height="512"></canvas>
+    </div>
   </div>
 </div>
 
+<script src="./visual-data.js"></script>
 <script>
 (() => {
   // ===== Fixed internal resolution =====
-  const W = 128, H = 128;
+  const W = 455, H = 256;
 
   // 4x4 Bayer (0..15)
   const b4 = new Uint8Array([
@@ -193,6 +181,8 @@
   const presetSel = document.getElementById("preset");
   const loadPresetBtn = document.getElementById("loadPreset");
   const savePresetBtn = document.getElementById("savePreset");
+  const templateSel = document.getElementById("templateSel");
+  const loadTemplateBtn = document.getElementById("loadTemplate");
 
   const bwModeEl = document.getElementById("bwMode");
   const invertEl = document.getElementById("invert");
@@ -206,10 +196,17 @@
   const scaleEl = document.getElementById("scale");
   const fitBtn = document.getElementById("fit");
   const pngBtn = document.getElementById("png");
+  const uiBar = document.getElementById("ui-bar");
+  const uiToggleBtn = document.getElementById("ui-toggle");
 
   const shareBtn = document.getElementById("share");
   const exportBtn = document.getElementById("export");
   const importBtn = document.getElementById("import");
+  const paramDefsEl = document.getElementById("paramDefs");
+  const applyParamsBtn = document.getElementById("applyParams");
+  const resetParamsBtn = document.getElementById("resetParams");
+  const paramControlsEl = document.getElementById("paramControls");
+  const paramErrEl = document.getElementById("paramErr");
 
   // ===== Offscreen buffer (reused) =====
   const off = document.createElement("canvas");
@@ -219,17 +216,15 @@
   const img = octx.createImageData(W, H);
   const data = img.data;
   const prevData = new Uint8Array(W * H * 4);
+  const grayBuf = new Float32Array(W * H);
 
-  // ===== Presets =====
-  const builtinPresets = [
-    { name: "01 Checker XOR", expr: "(((x*123451 + y*12345661 + t*22223) >>> 21) & 255) ^ ((x + t & y + t * x) & 255)" },
-    { name: "02 Maze", expr: "((sin((x+t)*0.01)+sin((y-t> x &7)*0.01)+sin((y^y&t)*0.24))*2.33+0.2)*255" },
-    { name: "03 Ripple (bit)", expr: "((sin((x+t)*0.04)+sin((y-t)*2)+cos((x+y*cos(0.01*t))*0.05))|(t/16&4)*0.1+2)*255" },
-    { name: "04 Plasma (gray)", expr: "((sin((x+t)*0.08)+sin((y-t)*0.08)+sin((x+y+t)*0.04))*0.33+0.5)*255" },
-    { name: "05 Plasma (smooth)", expr: "((sin(x*0.05+tSmooth*0.5)+sin(y*0.05-tSmooth*0.3)+sin((x+y)*0.03+tSmooth*0.2))*0.33+0.5)*255" },
-    { name: "06 Blocks (gray)", expr: "(((x + (t>>1)) & 31) < 16 ? 200 : 30) + (((y + (t>>2)) & 31) < 16 ? 55 : 0)" },
-    { name: "07 Scanline Noise (gray)", expr: "(((x*1103515245 + y*12345 + t*1013904223) >>> 16) & 255) ^ ((y + t) & 255)" }
-  ];
+  // ===== Presets / Templates data =====
+  const dataSource = window.VB_DATA || {};
+  const builtinPresets = Array.isArray(dataSource.builtinPresets) ? dataSource.builtinPresets : [];
+  const defaultParamDefs = Array.isArray(dataSource.defaultParamDefs) ? dataSource.defaultParamDefs : [];
+  const builtinTemplates = Array.isArray(dataSource.builtinTemplates) ? dataSource.builtinTemplates : [];
+  const params = Object.create(null);
+  let paramDefs = [];
 
   function lsGet(key, fallback) { try { const v = localStorage.getItem(key); return v ?? fallback; } catch { return fallback; } }
   function lsSet(key, val) { try { localStorage.setItem(key, val); } catch {} }
@@ -258,6 +253,123 @@
     if (user.length) makeGroup("User", user);
   }
 
+  function refreshTemplateList() {
+    templateSel.innerHTML = "";
+    for (const tpl of builtinTemplates) {
+      const o = document.createElement("option");
+      o.value = tpl.id;
+      o.textContent = tpl.name;
+      templateSel.appendChild(o);
+    }
+  }
+
+  function getTemplateById(id) {
+    return builtinTemplates.find((t) => t.id === id) || null;
+  }
+
+  function applyTemplate(tpl) {
+    if (!tpl) return;
+    exprEl.value = String(tpl.expr || "");
+    if (Array.isArray(tpl.paramDefs)) applyParamDefs(tpl.paramDefs);
+    visFn = compileExpr(exprEl.value.trim());
+    errEl.textContent = "";
+    lsSet("vb_last_state_v2", JSON.stringify(getState()));
+  }
+
+  function clamp(v, min, max) {
+    if (v < min) return min;
+    if (v > max) return max;
+    return v;
+  }
+
+  function normalizeParamDef(raw, i) {
+    const key = String(raw?.key ?? raw?.name ?? `p${i + 1}`).trim();
+    if (!/^[A-Za-z_][A-Za-z0-9_]{0,31}$/.test(key)) {
+      throw new Error(`Invalid key: ${key}`);
+    }
+
+    let min = Number(raw?.min);
+    let max = Number(raw?.max);
+    let step = Number(raw?.step);
+    let value = Number(raw?.value);
+
+    if (!Number.isFinite(min)) min = 0;
+    if (!Number.isFinite(max)) max = 1;
+    if (max < min) [min, max] = [max, min];
+    if (!Number.isFinite(step) || step <= 0) step = 0.01;
+    if (!Number.isFinite(value)) value = min;
+    value = clamp(value, min, max);
+
+    return { key, min, max, step, value };
+  }
+
+  function parseParamDefsText(txt) {
+    const parsed = JSON.parse(txt);
+    if (!Array.isArray(parsed)) throw new Error("Params JSON must be an array");
+    if (parsed.length > 32) throw new Error("Maximum 32 params");
+    const defs = parsed.map((d, i) => normalizeParamDef(d, i));
+    const seen = new Set();
+    for (const d of defs) {
+      if (seen.has(d.key)) throw new Error(`Duplicate key: ${d.key}`);
+      seen.add(d.key);
+    }
+    return defs;
+  }
+
+  function renderParamControls() {
+    paramControlsEl.innerHTML = "";
+    for (const def of paramDefs) {
+      const row = document.createElement("div");
+      row.className = "param-row";
+
+      const keyEl = document.createElement("div");
+      keyEl.className = "param-key";
+      keyEl.textContent = def.key;
+
+      const range = document.createElement("input");
+      range.type = "range";
+      range.min = String(def.min);
+      range.max = String(def.max);
+      range.step = String(def.step);
+      range.value = String(def.value);
+
+      const num = document.createElement("input");
+      num.type = "number";
+      num.min = String(def.min);
+      num.max = String(def.max);
+      num.step = String(def.step);
+      num.value = String(def.value);
+
+      const sync = (nextValue) => {
+        const v = clamp(Number(nextValue), def.min, def.max);
+        def.value = v;
+        params[def.key] = v;
+        range.value = String(v);
+        num.value = String(v);
+      };
+
+      range.addEventListener("input", () => sync(range.value));
+      num.addEventListener("input", () => {
+        if (!num.value.trim()) return;
+        sync(num.value);
+      });
+
+      row.appendChild(keyEl);
+      row.appendChild(range);
+      row.appendChild(num);
+      paramControlsEl.appendChild(row);
+    }
+  }
+
+  function applyParamDefs(defs) {
+    paramDefs = defs.map((d, i) => normalizeParamDef(d, i));
+    for (const key of Object.keys(params)) delete params[key];
+    for (const d of paramDefs) params[d.key] = d.value;
+    paramDefsEl.value = JSON.stringify(paramDefs, null, 2);
+    renderParamControls();
+    paramErrEl.textContent = "";
+  }
+
   // ===== Compile expressions =====
   let visFn = null;
   function compileExpr(expr) {
@@ -265,9 +377,9 @@
     try {
       const body =
 `"use strict";
-const {sin,cos,tan,abs,floor,ceil,round,min,max,PI} = Math;
+const {sin,cos,tan,abs,floor,ceil,round,min,max,hypot,PI} = Math;
 return (${expr});`;
-      return new Function("t","tSmooth","time","x","y","w","h","b4","b8", body);
+      return new Function("t","tSmooth","time","x","y","w","h","b4","b8","params", body);
     } catch (e) {
       errEl.textContent = "式のコンパイルに失敗:\n" + e.message;
       return null;
@@ -287,28 +399,90 @@ return (${expr});`;
     return v;
   }
 
-  function applyBW(g, x, y) {
+  const DIFFUSION_MODES = new Set(["sierra", "sierra2", "sierra_lite", "atkinson"]);
+
+  function applyPostProcess() {
     const mode = bwModeEl.value;
     const inv = invertEl.value === "1";
-    let out = 0;
+    const th = Math.max(0, Math.min(255, Number(thresholdEl.value) | 0));
 
-    if (mode === "raw") {
-      out = clamp255Int(g);
-    } else if (mode === "bit") {
-      out = ((g | 0) & 1) ? 255 : 0;
-    } else if (mode === "th") {
-      const th = Math.max(0, Math.min(255, Number(thresholdEl.value) | 0));
-      out = (g >= th) ? 255 : 0;
-    } else if (mode === "b4") {
-      const m = b4[(x & 3) + ((y & 3) << 2)] * 16; // 0..240
-      out = (g > m) ? 255 : 0;
-    } else if (mode === "b8") {
-      const m = b8[(x & 7) + ((y & 7) << 3)] * 4; // 0..252
-      out = (g > m) ? 255 : 0;
+    if (DIFFUSION_MODES.has(mode)) {
+      for (let i = 0; i < W * H; i++) grayBuf[i] = data[i * 4];
+      for (let y = 0; y < H; y++) {
+        for (let x = 0; x < W; x++) {
+          const i = y * W + x;
+          const oldVal = grayBuf[i];
+          const outVal = oldVal >= 128 ? 255 : 0;
+          const err = oldVal - outVal;
+          const idx = i * 4;
+          data[idx] = data[idx + 1] = data[idx + 2] = outVal;
+
+          if (mode === "sierra_lite") {
+            if (x + 1 < W) grayBuf[i + 1] += err * 0.5;
+            if (y + 1 < H) grayBuf[i + W] += err * 0.5;
+          } else if (mode === "sierra") {
+            if (x + 1 < W) grayBuf[i + 1] += err * (5/32);
+            if (x + 2 < W) grayBuf[i + 2] += err * (3/32);
+            if (y + 1 < H) {
+              if (x - 1 >= 0) grayBuf[i + W - 1] += err * (2/32);
+              grayBuf[i + W] += err * (4/32);
+              if (x + 1 < W) grayBuf[i + W + 1] += err * (5/32);
+              if (x + 2 < W) grayBuf[i + W + 2] += err * (4/32);
+              if (x + 3 < W) grayBuf[i + W + 3] += err * (2/32);
+            }
+            if (y + 2 < H) {
+              if (x - 1 >= 0) grayBuf[i + W * 2 - 1] += err * (2/32);
+              grayBuf[i + W * 2] += err * (3/32);
+              if (x + 1 < W) grayBuf[i + W * 2 + 1] += err * (2/32);
+            }
+          } else if (mode === "sierra2") {
+            if (x + 1 < W) grayBuf[i + 1] += err * (4/15);
+            if (x + 2 < W) grayBuf[i + 2] += err * (3/15);
+            if (y + 1 < H) {
+              if (x - 1 >= 0) grayBuf[i + W - 1] += err * (2/15);
+              grayBuf[i + W] += err * (3/15);
+              if (x + 1 < W) grayBuf[i + W + 1] += err * (2/15);
+              if (x + 2 < W) grayBuf[i + W + 2] += err * (1/15);
+            }
+          } else if (mode === "atkinson") {
+            if (x + 1 < W) grayBuf[i + 1] += err * (1/8);
+            if (x + 2 < W) grayBuf[i + 2] += err * (1/8);
+            if (y + 1 < H) {
+              if (x - 1 >= 0) grayBuf[i + W - 1] += err * (1/8);
+              grayBuf[i + W] += err * (1/8);
+              if (x + 1 < W) grayBuf[i + W + 1] += err * (1/8);
+              if (x + 2 < W) grayBuf[i + W + 2] += err * (1/8);
+            }
+            if (y + 2 < H) grayBuf[i + W * 2] += err * (1/8);
+          }
+        }
+      }
+    } else {
+      for (let y = 0; y < H; y++) {
+        for (let x = 0; x < W; x++) {
+          const idx = (y * W + x) * 4;
+          let g = data[idx];
+          let out = 0;
+          if (mode === "raw") out = clamp255Int(g);
+          else if (mode === "bit") out = ((g | 0) & 1) ? 255 : 0;
+          else if (mode === "th") out = (g >= th) ? 255 : 0;
+          else if (mode === "b4") {
+            const m = b4[(x & 3) + ((y & 3) << 2)] * 16;
+            out = (g > m) ? 255 : 0;
+          } else if (mode === "b8") {
+            const m = b8[(x & 7) + ((y & 7) << 3)] * 4;
+            out = (g > m) ? 255 : 0;
+          }
+          if (inv) out = 255 - out;
+          data[idx] = data[idx + 1] = data[idx + 2] = out;
+        }
+      }
     }
-
-    if (inv) out = 255 - out;
-    return out;
+    if (inv) {
+      for (let i = 0; i < data.length; i += 4) {
+        data[i] = data[i + 1] = data[i + 2] = 255 - data[i];
+      }
+    }
   }
 
   // ===== Render loop (visual) =====
@@ -342,23 +516,21 @@ return (${expr});`;
     const t = Math.floor(timeSec * tRate * spd) | 0;
     const tSmooth = timeSec * tRate * spd;
 
-    // per-pixel eval
+    // per-pixel eval (grayscale 0..255)
     let idx = 0;
     try {
       for (let y = 0; y < H; y++) {
         for (let x = 0; x < W; x++) {
-          let v = visFn(t, tSmooth, timeSec, x|0, y|0, W, H, b4, b8);
+          let v = visFn(t, tSmooth, timeSec, x|0, y|0, W, H, b4, b8, params);
           if (!Number.isFinite(v)) v = 0;
-          // treat as grayscale
           const g = Math.max(0, Math.min(255, v)) | 0;
-          const bw = applyBW(g, x, y);
-
-          data[idx++] = bw;
-          data[idx++] = bw;
-          data[idx++] = bw;
+          data[idx++] = g;
+          data[idx++] = g;
+          data[idx++] = g;
           data[idx++] = 255;
         }
       }
+      applyPostProcess();
     } catch (e) {
       errEl.textContent = "Visual 実行エラー:\n" + e.message;
     }
@@ -390,9 +562,13 @@ return (${expr});`;
   function fitToStage() {
     const rect = stage.getBoundingClientRect();
     const maxSize = Math.floor(Math.min(rect.width, rect.height));
-    const scale = Math.max(1, Math.floor(maxSize / W));
+    const scale = Math.max(4, Math.floor(maxSize / W));
     scaleEl.value = String(Math.min(16, Math.max(1, scale)));
     setScale(Number(scaleEl.value));
+  }
+
+  function updateUIToggleLabel() {
+    uiToggleBtn.textContent = uiBar.classList.contains("hidden") ? "UI表示" : "UI非表示";
   }
 
   // ===== State encode/decode (Share URL) =====
@@ -414,16 +590,18 @@ return (${expr});`;
 
   function getState() {
     return {
-      v: 2,
+      v: 3,
       expr: exprEl.value,
       bwMode: bwModeEl.value,
       invert: invertEl.value,
       threshold: Number(thresholdEl.value) | 0,
       tRate: Number(tRateEl.value) | 0,
       speed: Number(speedEl.value),
+      templateId: templateSel.value || "",
       cap: capEl.value,
       scale: Number(scaleEl.value) | 0,
-      blend: Number(blendEl.value)
+      blend: Number(blendEl.value),
+      paramDefs
     };
   }
 
@@ -436,11 +614,18 @@ return (${expr});`;
     if (typeof st.threshold === "number") thresholdEl.value = String(st.threshold|0);
     if (typeof st.tRate === "number") tRateEl.value = String(st.tRate|0);
     if (typeof st.speed === "number") speedEl.value = String(st.speed);
+    if (typeof st.templateId === "string" && getTemplateById(st.templateId)) {
+      templateSel.value = st.templateId;
+    }
     if (typeof st.cap === "string") capEl.value = st.cap;
     if (typeof st.scale === "number") { scaleEl.value = String(st.scale|0); setScale(st.scale|0); }
     if (typeof st.blend === "number") {
       blendEl.value = String(Math.max(0, Math.min(0.95, st.blend)));
       blendValEl.textContent = blendEl.value;
+    }
+    if (Array.isArray(st.paramDefs)) {
+      try { applyParamDefs(st.paramDefs); }
+      catch (e) { paramErrEl.textContent = "Params 螟ｱ謨・\n" + e.message; }
     }
 
     visFn = compileExpr(exprEl.value.trim());
@@ -474,10 +659,43 @@ return (${expr});`;
   blendEl.addEventListener("input", () => {
     blendValEl.textContent = blendEl.value;
   });
+  applyParamsBtn.addEventListener("click", () => {
+    try {
+      applyParamDefs(parseParamDefsText(paramDefsEl.value));
+      lsSet("vb_last_state_v2", JSON.stringify(getState()));
+    } catch (e) {
+      paramErrEl.textContent = "Params 螟ｱ謨・\n" + e.message;
+    }
+  });
+  resetParamsBtn.addEventListener("click", () => {
+    applyParamDefs(defaultParamDefs);
+    lsSet("vb_last_state_v2", JSON.stringify(getState()));
+  });
+  loadTemplateBtn.addEventListener("click", () => {
+    const tpl = getTemplateById(templateSel.value);
+    if (!tpl) return;
+    applyTemplate(tpl);
+  });
 
   scaleEl.addEventListener("change", () => setScale(Number(scaleEl.value)));
   fitBtn.addEventListener("click", () => fitToStage());
   window.addEventListener("resize", () => fitToStage());
+
+  uiToggleBtn.addEventListener("click", () => {
+    uiBar.classList.toggle("hidden");
+    updateUIToggleLabel();
+    setTimeout(() => fitToStage(), 250);
+  });
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "u" || e.key === "U") {
+      if (!e.ctrlKey && !e.metaKey && !e.altKey && document.activeElement?.tagName !== "INPUT" && document.activeElement?.tagName !== "TEXTAREA") {
+        uiBar.classList.toggle("hidden");
+        updateUIToggleLabel();
+        setTimeout(() => fitToStage(), 250);
+      }
+    }
+  });
+  updateUIToggleLabel();
 
   pngBtn.addEventListener("click", () => {
     const a = document.createElement("a");
@@ -513,11 +731,13 @@ return (${expr});`;
   });
 
   // ===== Presets (visual) =====
+  refreshTemplateList();
   refreshPresetList();
   loadPresetBtn.addEventListener("click", () => {
     try {
       const p = JSON.parse(presetSel.value);
       exprEl.value = p.expr;
+      if (Array.isArray(p.paramDefs)) applyParamDefs(p.paramDefs);
       visFn = compileExpr(exprEl.value.trim());
       errEl.textContent = "";
     } catch {}
@@ -527,7 +747,7 @@ return (${expr});`;
     const name = prompt("保存するPreset名");
     if (!name) return;
     const user = loadUserPresets();
-    user.unshift({ name, expr: exprEl.value });
+    user.unshift({ name, expr: exprEl.value, paramDefs });
     const seen = new Set();
     const uniq = [];
     for (const p of user) {
@@ -541,9 +761,12 @@ return (${expr});`;
   });
 
   // ===== Init defaults =====
+  refreshTemplateList();
   refreshPresetList();
+  if (builtinTemplates.length) templateSel.value = builtinTemplates[0].id;
+  applyParamDefs(defaultParamDefs);
 
-  const defaultVis = builtinPresets[3].expr; // plasma
+  const defaultVis = (builtinTemplates[0] && builtinTemplates[0].expr) || (builtinPresets[3] && builtinPresets[3].expr) || "0";
 
   // load from hash first
   const loadedHash = loadFromHash();
@@ -554,7 +777,9 @@ return (${expr});`;
       try { applyState(JSON.parse(last)); }
       catch { exprEl.value = defaultVis; }
     } else {
-      exprEl.value = defaultVis;
+      const tpl = getTemplateById(templateSel.value);
+      if (tpl) applyTemplate(tpl);
+      else exprEl.value = defaultVis;
     }
   }
 
